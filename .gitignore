@@ -219,6 +219,7 @@ compile_commands.json
 # PyQt
 ui_*.py
 resources.py
+resources_rc.py
 
 # QGIS
 *.db

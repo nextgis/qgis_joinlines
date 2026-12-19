@@ -1,35 +1,38 @@
-import os
-from os import path
+from pathlib import Path
 from typing import Optional
 
 from qgis.core import (
+    Qgis,
     QgsApplication,
     QgsDistanceArea,
     QgsFeatureRequest,
     QgsGeometry,
     QgsVectorLayer,
-    QgsWkbTypes,
 )
 from qgis.PyQt.QtCore import QCoreApplication, QTranslator
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction, QMessageBox
+from qgis.PyQt.QtWidgets import QAction, QMenu, QMessageBox
 
-from . import about_dialog
+from joinlines.about_dialog import AboutDialog
 
 
 class joinlines:
     def __init__(self, iface):
         """Initialize the class"""
         self.iface = iface
-        self.plugin_dir = path.dirname(__file__)
         self._translator = None
-        self.__init_translator()
 
     def initGui(self):
+        self.__init_translator()
+        icons_dir = Path(__file__).parent / "icons"
+        icon = QIcon(str(icons_dir / "joinlines_logo.svg"))
+        vector_menu = self.iface.vectorMenu()
+        self.menu = QMenu(self.tr("&Join lines"), vector_menu)
+        self.menu.setIcon(icon)
         self.action = QAction(
-            QIcon(path.join(self.plugin_dir, "icons/icon.png")),
+            icon,
             self.tr("Join two lines"),
-            self.iface.mainWindow(),
+            self.menu,
         )
         self.action.setWhatsThis(self.tr("Permanently join two lines"))
         self.action.setStatusTip(
@@ -40,63 +43,56 @@ class joinlines:
 
         self.action.triggered.connect(self.run)
 
-        self.actionAbout = QAction(
+        self.about_action = QAction(
+            QgsApplication.getThemeIcon("mActionPropertiesWidget.svg"),
             self.tr("About"),
+            self.menu,
+        )
+
+        self.about_action.triggered.connect(self.about)
+
+        self.menu.addAction(self.action)
+        self.menu.addAction(self.about_action)
+        vector_menu.addMenu(self.menu)
+        self.iface.addVectorToolBarIcon(self.action)
+
+        self.help_action = QAction(
+            icon,
+            "Join lines",
             self.iface.mainWindow(),
         )
-
-        self.actionAbout.triggered.connect(self.about)
-
-        self.iface.addVectorToolBarIcon(self.action)
-        self.iface.addPluginToVectorMenu(
-            self.tr("&Join two lines"), self.action
-        )
-        self.iface.addPluginToVectorMenu(
-            self.tr("&Join two lines"), self.actionAbout
-        )
-
-        self.__show_help_action = QAction(
-            QIcon(path.join(self.plugin_dir, "icons/icon.png")),
-            "Join lines",
-        )
-        self.__show_help_action.triggered.connect(self.about)
+        self.help_action.triggered.connect(self.about)
         plugin_help_menu = self.iface.pluginHelpMenu()
         assert plugin_help_menu is not None
-        plugin_help_menu.addAction(self.__show_help_action)
+        plugin_help_menu.addAction(self.help_action)
 
     def unload(self):
         self.iface.removeVectorToolBarIcon(self.action)
-        self.iface.removePluginVectorMenu(
-            self.tr("&Join two lines"), self.action
-        )
-        self.iface.removePluginVectorMenu(
-            self.tr("&Join two lines"), self.actionAbout
-        )
-
-        self.action.deleteLater()
+        self.iface.vectorMenu().removeAction(self.menu.menuAction())
+        self.menu.deleteLater()
+        self.menu = None
         self.action = None
-        self.actionAbout.deleteLater()
-        self.actionAbout = None
+        self.about_action = None
+
+        self.iface.pluginHelpMenu().removeAction(self.help_action)
+        self.help_action.deleteLater()
+        self.help_action = None
+        if self._translator is not None:
+            QCoreApplication.removeTranslator(self._translator)
+            self._translator = None
 
     def about(self):
-        dlg = about_dialog.AboutDialog(os.path.basename(self.plugin_dir))
+        dlg = AboutDialog(__package__, self.iface.mainWindow())
         dlg.exec()
+        dlg.deleteLater()
 
     def __init_translator(self):
-        # initialize locale
         locale = QgsApplication.instance().locale()
-
-        def add_translator(locale_path):
-            if not path.exists(locale_path):
-                return
-            translator = QTranslator()
-            translator.load(locale_path)
+        translator = QTranslator()
+        directory = Path(__file__).parent / "i18n"
+        if translator.load(f"joinlines_{locale}", str(directory)):
             QCoreApplication.installTranslator(translator)
-            self._translator = translator  # Should be kept in memory
-
-        add_translator(
-            path.join(self.plugin_dir, "i18n", f"joinlines_{locale}.qm")
-        )
+            self._translator = translator
 
     def run(self):
         cl = self.iface.activeLayer()
@@ -113,7 +109,7 @@ class joinlines:
                 self.iface.mainWindow(), self.tr("Warning"), infoString
             )
             return
-        if cl.geometryType() != QgsWkbTypes.GeometryType.LineGeometry:
+        if cl.geometryType() != Qgis.GeometryType.Line:
             infoString = self.tr("Not a line layer")
             QMessageBox.information(
                 self.iface.mainWindow(), self.tr("Warning"), infoString
@@ -141,7 +137,7 @@ class joinlines:
         if not itsct.vertexAt(1).isEmpty():
             infoString = self.tr("Intersection contains more then 1 point")
             QMessageBox.information(
-                self.iface.mainWindow(), "Warning", infoString
+                self.iface.mainWindow(), self.tr("Warning"), infoString
             )
             return
 
@@ -163,8 +159,8 @@ class joinlines:
             pnts1 = geom1.asPolyline()
 
             # split first line
-            (res, newlist, topolist) = geom1.splitGeometry(pnts0, False)
-            if res == 1:  # split failed
+            res, newlist, _ = geom1.splitGeometry(pnts0, False)
+            if res != Qgis.GeometryOperationResult.Success:
                 QMessageBox.warning(
                     self.iface.mainWindow(),
                     self.tr("Join error"),
@@ -187,8 +183,8 @@ class joinlines:
 
             # split second line
 
-            (res, newlist, topolist) = geom0.splitGeometry(pnts1, False)
-            if res == 1:  # split failed
+            res, newlist, _ = geom0.splitGeometry(pnts1, False)
+            if res != Qgis.GeometryOperationResult.Success:
                 QMessageBox.warning(
                     self.iface.mainWindow(),
                     self.tr("Join error"),

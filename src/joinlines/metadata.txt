@@ -6,12 +6,18 @@ description=Permanently join two lines
 description[ru]=Перманентное соединение двух линий
 about=Permanently join two intersecting or snapped lines. Same layer. Not to be mistaken with multiline.
 about[ru]=Перманентное соединение двух пересекающихся или привязанных линий. Тот же слой. Не путайте с мультилинией.
-version=0.6.0
+version=0.7.0
 author=NextGIS
 authorName=NextGIS
 email=info@nextgis.com
 
 changelog=
+        0.7.0
+          * Added Qt6 and QGIS 4 support.
+          * Raised the minimum supported QGIS version to 3.32.
+          * Updated the plugin icon, Vector submenu, and About dialog.
+          * Fixed removal of the Help menu entry when the plugin is disabled.
+          * Updated documentation links, translations, and development tooling.
         0.6.0
           * Updated the "About plugin" dialog
           * Added plugin item to help menu
